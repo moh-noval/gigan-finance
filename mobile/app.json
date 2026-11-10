@@ -1,0 +1,73 @@
+{
+  "expo": {
+    "name": "Gigan Finance",
+    "slug": "gigan-finance",
+    "scheme": "giganfinance",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#032624"
+    },
+    "userInterfaceStyle": "automatic",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.gigan.finance",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Gigan Finance memerlukan akses kamera untuk memotret struk belanja Anda.",
+        "NSPhotoLibraryUsageDescription": "Gigan Finance memerlukan akses galeri untuk memilih foto struk belanja Anda."
+      }
+    },
+    "android": {
+      "package": "com.gigan.finance",
+      "softwareKeyboardLayoutMode": "pan",
+      "adaptiveIcon": {
+        "backgroundColor": "#0F766E",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-splash-screen",
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-sharing",
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Izinkan Gigan Finance mengakses galeri untuk memilih foto struk belanja.",
+          "cameraPermission": "Izinkan Gigan Finance menggunakan kamera untuk memindai struk belanja."
+        }
+      ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "ad3dd6c3-9f94-4c48-ab19-595d531d1d2a"
+      }
+    },
+    "owner": "mohnoval"
+  }
+}

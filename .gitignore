@@ -1,0 +1,54 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build & Framework outputs
+.next/
+**/.next/
+.expo/
+**/.expo/
+dist/
+**/dist/
+build/
+**/build/
+web-build/
+**/web-build/
+out/
+**/out/
+expo-env.d.ts
+
+# Environment variables & secrets (keep .env.example)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+supabase/.smtp
+client_secret*.json
+**/client_secret*.json
+
+# Native & Signing keys
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+/mobile/ios
+/mobile/android
+
+# Metro & TypeScript cache
+.metro-health-check*
+*.tsbuildinfo
+**/*.tsbuildinfo
+
+# Logs & OS files
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+Thumbs.db
+
