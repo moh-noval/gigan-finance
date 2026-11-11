@@ -49,18 +49,30 @@ interface GoogleSigninModule {
 
 function getNativeGoogleSignin(): GoogleSigninModule['GoogleSignin'] {
   if (!hasNativeGoogleModule()) {
+    const buildLabel =
+      Platform.OS === 'ios'
+        ? 'Aplikasi iOS (TestFlight / IPA / Development Build)'
+        : 'APK / Development Build';
     throw new AppError(
       'GOOGLE_NOT_CONNECTED',
-      'Login Google satu-klik memerlukan APK / Development Build. Di Expo Go, Anda tetap dapat menggunakan seluruh fitur pencatatan keuangan secara offline/lokal di perangkat.',
+      `Login Google satu-klik memerlukan ${buildLabel}. Di Expo Go, Anda tetap dapat menggunakan seluruh fitur pencatatan keuangan secara offline/lokal di perangkat.`,
     );
   }
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const mod = require('@react-native-google-signin/google-signin') as GoogleSigninModule;
   if (!configured) {
+    const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined;
+    const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || webClientId || undefined;
+    if (Platform.OS === 'ios' && !iosClientId) {
+      throw new AppError(
+        'GOOGLE_NOT_CONNECTED',
+        'Konfigurasi EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID belum diisi untuk iOS. Silakan tambahkan OAuth Client ID tipe iOS (Bundle ID: com.gigan.finance) di Google Cloud Console.',
+      );
+    }
     mod.GoogleSignin.configure({
       scopes: GOOGLE_SCOPES,
-      webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
-      iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || undefined,
+      webClientId,
+      iosClientId,
       offlineAccess: false,
     });
     configured = true;
@@ -76,7 +88,9 @@ export interface GoogleAccountInfo {
 /** Prompts the user to pick a Google account and grants Spreadsheet + Drive File scopes. */
 export async function signInWithGoogle(): Promise<GoogleAccountInfo> {
   const GoogleSignin = getNativeGoogleSignin();
-  await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+  if (Platform.OS === 'android') {
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+  }
   const response = await GoogleSignin.signIn();
   const user = response.data?.user;
   if (!user?.email) {

@@ -217,11 +217,14 @@ export function KeyboardAwareFormScroll(
       <ScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
-        automaticallyAdjustKeyboardInsets
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           contentContainerStyle,
-          kbHeight > 0 && { paddingBottom: kbHeight + spacing.xxl },
+          kbHeight > 0 && {
+            paddingBottom:
+              Platform.OS === 'ios' ? spacing.xxl : kbHeight + spacing.xxl,
+          },
         ]}
         {...rest}
       >
@@ -256,6 +259,7 @@ export function MoneyField(props: {
         <Text style={[styles.currencyPrefix, { color: colors.textMuted }]}>Rp</Text>
         <TextInput
           keyboardType="number-pad"
+          returnKeyType="done"
           value={formatted}
           onChangeText={(txt) => props.onChangeValue(parseMoneyInput(txt) ?? 0)}
           placeholder={props.placeholder ?? '0'}
@@ -527,10 +531,17 @@ export function BottomSheetModal(props: {
           <ScrollView
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
-            automaticallyAdjustKeyboardInsets
+            automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={
-              kbHeight > 0 ? { paddingBottom: Math.min(kbHeight, 260) + spacing.lg } : undefined
+              kbHeight > 0
+                ? {
+                    paddingBottom:
+                      Platform.OS === 'ios'
+                        ? spacing.lg
+                        : Math.min(kbHeight, 260) + spacing.lg,
+                  }
+                : undefined
             }
           >
             {props.children}
@@ -871,6 +882,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     elevation: 6,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
   },
   toastText: {
     color: '#FFFFFF',

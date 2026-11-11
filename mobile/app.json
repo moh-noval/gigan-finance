@@ -18,9 +18,17 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.gigan.finance",
+      "buildNumber": "1",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleAllowMixedLocalizations": true,
         "NSCameraUsageDescription": "Gigan Finance memerlukan akses kamera untuk memotret struk belanja Anda.",
-        "NSPhotoLibraryUsageDescription": "Gigan Finance memerlukan akses galeri untuk memilih foto struk belanja Anda."
+        "NSPhotoLibraryUsageDescription": "Gigan Finance memerlukan akses galeri untuk memilih foto struk belanja Anda.",
+        "NSPhotoLibraryAddUsageDescription": "Gigan Finance memerlukan izin untuk menyimpan laporan keuangan ke perangkat Anda.",
+        "NSLocationWhenInUseUsageDescription": "Gigan Finance memerlukan akses lokasi saat registrasi untuk mendeteksi Provinsi dan Kota/Kabupaten Anda secara otomatis."
       }
     },
     "android": {
