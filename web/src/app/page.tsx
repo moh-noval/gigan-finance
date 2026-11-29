@@ -2,383 +2,379 @@
 
 /**
  * @file page.tsx
- * @description Main Developer & Admin Dashboard page for Gigan Finance.
- * Orchestrates:
- * 1. Developer/Admin Authentication (via Supabase Auth or Express JWT).
- * 2. KPI Summary Cards (`StatsOverviewCards`).
- * 3. Interactive Indonesia User Distribution Map (`UserDistributionMap`) + Regional Breakdown (`RegionBreakdownPanel`).
- * 4. User Monitoring, Device Lock Reset & Account Suspension Table (`UserManagementTable` + `SuspendUserModal`).
+ * @description Main Dashboard for the Gigan Finance Web Application.
  */
 
-import { AlertCircle, CheckCircle2, Lock, ShieldCheck } from 'lucide-react';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RegionBreakdownPanel } from '../components/dashboard/RegionBreakdownPanel';
-import { StatsOverviewCards } from '../components/dashboard/StatsOverviewCards';
-import { AdminHeader } from '../components/layout/AdminHeader';
-import { UserDistributionMap } from '../components/map/UserDistributionMap';
-import { SuspendUserModal } from '../components/users/SuspendUserModal';
-import { UserManagementTable } from '../components/users/UserManagementTable';
-import type { AdminUserRecord } from '../entities/adminUser';
 import {
-  buildRegionClusters,
-  computeDashboardStats,
-  developerAdminRepository,
-} from '../repositories/developerAdminRepository';
-import { supabase } from '../services/supabaseClient';
+  ArrowDownLeft,
+  ArrowUpRight,
+  ChevronRight,
+  PiggyBank,
+  Plus,
+  Sheet,
+  Target,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react';
+import Link from 'next/link';
+import React, { useMemo, useState } from 'react';
+import { AppShell } from '../components/layout/AppShell';
+import { TransactionModal } from '../components/transactions/TransactionModal';
+import { TRANSACTION_TYPE_LABEL } from '../constants/finance';
+import { useGiganApp } from '../contexts/GiganAppContext';
+import type { Transaction } from '../entities/finance';
+import {
+  goalBalance,
+  monthlyBuckets,
+  savingBalance,
+  summarize,
+} from '../services/finance/aggregations';
+import { endOfMonth, formatDateShort, startOfMonth, todayKey } from '../utils/date';
+import { formatMoney, formatMoneyShort, progressPercent } from '../utils/money';
 
-/**
- * Renders the Gigan Finance Developer / Main Admin Web Dashboard.
- */
-export default function DeveloperAdminDashboardPage(): React.JSX.Element {
-  // Authentication state
-  const [authChecking, setAuthChecking] = useState(true);
-  const [adminEmail, setAdminEmail] = useState<string | null>(null);
-  const [loginEmail, setLoginEmail] = useState('giganfinance@gmail.com');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [loginLoading, setLoginLoading] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
+export default function DashboardPage(): React.JSX.Element {
+  const { activeWorkspace, transactions, categories, goals, savings, googleSession } =
+    useGiganApp();
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
 
-  // Dashboard data state
-  const [users, setUsers] = useState<AdminUserRecord[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [bannerMessage, setBannerMessage] = useState<{
-    type: 'success' | 'error';
-    text: string;
-  } | null>(null);
+  const today = todayKey();
+  const monthFrom = startOfMonth(today);
+  const monthTo = endOfMonth(today);
 
-  // Filter & Modal state
-  const [selectedProvince, setSelectedProvince] = useState<string>('ALL');
-  const [modalTargetUser, setModalTargetUser] = useState<AdminUserRecord | null>(null);
-  const [submittingStatus, setSubmittingStatus] = useState(false);
+  const allTimeSummary = useMemo(() => summarize(transactions), [transactions]);
+  const monthSummary = useMemo(
+    () =>
+      summarize(
+        transactions.filter((t) => t.transactionDate >= monthFrom && t.transactionDate <= monthTo),
+      ),
+    [transactions, monthFrom, monthTo],
+  );
 
-  /**
-   * Loads all registered users and their regional/device data through the
-   * database-agnostic `developerAdminRepository`.
-   */
-  const loadDashboardData = useCallback(async (): Promise<void> => {
-    setLoading(true);
-    try {
-      const list = await developerAdminRepository.listUsers();
-      setUsers(list);
-    } catch (err) {
-      setBannerMessage({
-        type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Gagal memuat daftar pengguna dari database.',
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const buckets = useMemo(() => monthlyBuckets(transactions, today, 6), [transactions, today]);
+  const maxBucket = useMemo(
+    () => Math.max(1, ...buckets.map((b) => Math.max(b.income, b.expense))),
+    [buckets],
+  );
 
-  /**
-   * Checks whether the developer/admin is already signed in on page load.
-   */
-  useEffect(() => {
-    async function checkSession(): Promise<void> {
-      try {
-        if (developerAdminRepository.driverName === 'express') {
-          const savedEmail = window.localStorage.getItem('gigan_admin_email');
-          if (savedEmail) {
-            setAdminEmail(savedEmail);
-            await loadDashboardData();
-          }
-          return;
-        }
+  const totalGoalAndSavingBalance = useMemo(() => {
+    const gTotal = goals.reduce((acc, g) => acc + goalBalance(g, transactions), 0);
+    const sTotal = savings.reduce((acc, s) => acc + savingBalance(s, transactions), 0);
+    return gTotal + sTotal;
+  }, [goals, savings, transactions]);
 
-        const { data } = await supabase.auth.getSession();
-        const sessionUser = data.session?.user ?? null;
-        if (sessionUser) {
-          setAdminEmail(sessionUser.email ?? 'admin@giganfinance.id');
-          await loadDashboardData();
-        }
-      } finally {
-        setAuthChecking(false);
+  const categoryMap = useMemo(() => {
+    const m = new Map<string, string>();
+    categories.forEach((c) => m.set(c.id, c.name));
+    return m;
+  }, [categories]);
+
+  const recentTransactions = useMemo(() => transactions.slice(0, 8), [transactions]);
+
+  return (
+    <AppShell
+      title="Dashboard Keuangan"
+      subtitle={
+        activeWorkspace
+          ? `${activeWorkspace.type === 'family' ? 'Workspace Keluarga' : 'Workspace Personal'}: ${activeWorkspace.name}`
+          : undefined
       }
-    }
-    void checkSession();
-  }, [loadDashboardData]);
+      onQuickAdd={() => {
+        setEditingTx(null);
+        setModalOpen(true);
+      }}
+    >
+      {/* Google Sheets Setup Banner */}
+      {activeWorkspace && (!activeWorkspace.spreadsheetId || !googleSession) && (
+        <div className="mb-6 flex flex-col items-start justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50/80 p-4 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3">
+            <Sheet className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
+            <div>
+              <p className="text-sm font-bold text-teal-900">
+                {!googleSession
+                  ? 'Hubungkan Akun Google Anda'
+                  : 'Tautkan Google Spreadsheet Workspace'}
+              </p>
+              <p className="text-xs text-teal-800">
+                Data Anda tersimpan aman di browser dan akan disinkronkan ke Google Spreadsheet
+                milik Anda sendiri.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/settings"
+            className="shrink-0 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-700"
+          >
+            Atur Google Sheets
+          </Link>
+        </div>
+      )}
 
-  /**
-   * Authenticates the developer/main admin.
-   */
-  const handleAdminLogin = async (e: React.FormEvent): Promise<void> => {
-    e.preventDefault();
-    setLoginError(null);
-    setLoginLoading(true);
-    try {
-      const normalizedEmail = loginEmail.trim().toLowerCase();
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: normalizedEmail,
-        password: loginPassword,
-      });
-      if (error) throw error;
+      {/* KPI Cards */}
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Saldo Kas Berjalan</span>
+            <span className="rounded-xl bg-teal-50 p-2 text-teal-600">
+              <Wallet className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900">
+            {formatMoney(allTimeSummary.cashNet)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">Akumulasi kas bersih aktif</p>
+        </div>
 
-      const userRole =
-        data.user?.app_metadata?.role ?? data.user?.user_metadata?.role ?? '';
-      if (
-        normalizedEmail !== 'giganfinance@gmail.com' &&
-        userRole !== 'superadmin'
-      ) {
-        await supabase.auth.signOut().catch(() => undefined);
-        throw new Error(
-          'Akses Ditolak: Dashboard ini khusus untuk Super Admin / Developer Utama (giganfinance@gmail.com).',
-        );
-      }
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Pemasukan Bulan Ini</span>
+            <span className="rounded-xl bg-emerald-50 p-2 text-emerald-600">
+              <ArrowDownLeft className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="mt-3 text-2xl font-extrabold tracking-tight text-emerald-700">
+            {formatMoney(monthSummary.income)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">{monthSummary.count} transaksi bulan ini</p>
+        </div>
 
-      setAdminEmail(data.user?.email ?? normalizedEmail);
-      await loadDashboardData();
-    } catch (err) {
-      setLoginError(
-        err instanceof Error
-          ? err.message
-          : 'Login gagal. Periksa email dan kata sandi Super Admin Anda.',
-      );
-    } finally {
-      setLoginLoading(false);
-    }
-  };
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Pengeluaran Bulan Ini</span>
+            <span className="rounded-xl bg-rose-50 p-2 text-rose-600">
+              <ArrowUpRight className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="mt-3 text-2xl font-extrabold tracking-tight text-rose-700">
+            {formatMoney(monthSummary.expense)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Selisih bulan ini: {formatMoney(monthSummary.net)}
+          </p>
+        </div>
 
-  /**
-   * Signs out the developer/main admin session.
-   */
-  const handleSignOut = async (): Promise<void> => {
-    await supabase.auth.signOut().catch(() => undefined);
-    setAdminEmail(null);
-    setUsers([]);
-  };
-
-  /**
-   * Handles suspending (`suspended`) or reactivating (`active`) a user account.
-   */
-  const handleConfirmUserStatus = async (params: {
-    userId: string;
-    newStatus: 'active' | 'suspended';
-    reason: string;
-  }): Promise<void> => {
-    setSubmittingStatus(true);
-    setBannerMessage(null);
-    try {
-      await developerAdminRepository.setUserStatus({
-        userId: params.userId,
-        status: params.newStatus,
-        reason: params.newStatus === 'suspended' ? params.reason : null,
-      });
-      setModalTargetUser(null);
-      await loadDashboardData();
-      setBannerMessage({
-        type: 'success',
-        text:
-          params.newStatus === 'suspended'
-            ? 'Akun pengguna berhasil dinonaktifkan karena pelanggaran.'
-            : 'Akun pengguna berhasil diaktifkan kembali.',
-      });
-    } catch (err) {
-      setBannerMessage({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Gagal memperbarui status akun pengguna.',
-      });
-    } finally {
-      setSubmittingStatus(false);
-    }
-  };
-
-  /**
-   * Resets a user's single-device lock (`active_device_id`) so they can log in on a new phone.
-   */
-  const handleResetDeviceLock = async (user: AdminUserRecord): Promise<void> => {
-    setBannerMessage(null);
-    try {
-      await developerAdminRepository.resetUserDeviceLock(user.userId);
-      await loadDashboardData();
-      setBannerMessage({
-        type: 'success',
-        text: `Kunci perangkat (1-Device Lock) untuk ${user.fullName} berhasil direset.`,
-      });
-    } catch (err) {
-      setBannerMessage({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Gagal mereset kunci perangkat.',
-      });
-    }
-  };
-
-  /** Computed regional clusters and KPI metrics. */
-  const regionClusters = useMemo(() => buildRegionClusters(users), [users]);
-  const dashboardStats = useMemo(() => computeDashboardStats(users), [users]);
-
-  if (authChecking) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <div className="text-center">
-          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-teal-600 border-t-transparent" />
-          <p className="mt-3 text-xs font-semibold text-slate-600">
-            Memuat Console Developer Gigan Finance...
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Total Goals &amp; Tabungan</span>
+            <span className="rounded-xl bg-indigo-50 p-2 text-indigo-600">
+              <PiggyBank className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="mt-3 text-2xl font-extrabold tracking-tight text-indigo-700">
+            {formatMoney(totalGoalAndSavingBalance)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {goals.length} goal · {savings.length} tabungan
           </p>
         </div>
       </div>
-    );
-  }
 
-  // Admin Login Gate
-  if (!adminEmail) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-slate-900 to-slate-800 px-4">
-        <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-white p-8 shadow-2xl">
-          <div className="flex flex-col items-center text-center">
-            <img
-              src="/logo.png"
-              alt="Gigan Finance Logo"
-              className="h-16 w-16 rounded-2xl object-cover shadow-lg ring-2 ring-teal-500/30"
-            />
-            <h1 className="mt-3 text-xl font-extrabold text-slate-900">
-              Gigan Finance Developer Console
-            </h1>
-            <p className="mt-1 text-xs text-slate-500">
-              Masuk dengan akun Developer / Admin Utama untuk memantau data pengguna, peta sebaran
-              daerah (Maps), dan menonaktifkan akun yang melanggar aturan.
-            </p>
+      {/* Main Grid: 6-Month Chart + Goals Summary */}
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* 6-Month Trend Chart */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
+          <div className="mb-4 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-teal-600" />
+              <h2 className="text-sm font-bold text-slate-900">Arus Kas 6 Bulan Terakhir</h2>
+            </div>
+            <div className="flex items-center gap-4 text-xs font-medium text-slate-600">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-xs bg-emerald-500" /> Pemasukan
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-xs bg-rose-500" /> Pengeluaran
+              </span>
+            </div>
           </div>
 
-          {loginError ? (
-            <div className="mt-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{loginError}</span>
-            </div>
-          ) : null}
+          <div className="flex h-52 items-end gap-3 pt-4">
+            {buckets.map((b) => {
+              const incH = Math.max(4, Math.round((b.income / maxBucket) * 100));
+              const expH = Math.max(4, Math.round((b.expense / maxBucket) * 100));
+              return (
+                <div key={b.from} className="flex flex-1 flex-col items-center gap-2">
+                  <div className="flex h-40 w-full items-end justify-center gap-1.5">
+                    <div
+                      title={`Pemasukan ${b.label}: ${formatMoney(b.income)}`}
+                      style={{ height: `${b.income > 0 ? incH : 2}%` }}
+                      className="w-4 rounded-t-md bg-emerald-500 transition-all sm:w-6"
+                    />
+                    <div
+                      title={`Pengeluaran ${b.label}: ${formatMoney(b.expense)}`}
+                      style={{ height: `${b.expense > 0 ? expH : 2}%` }}
+                      className="w-4 rounded-t-md bg-rose-500 transition-all sm:w-6"
+                    />
+                  </div>
+                  <div className="text-center">
+                    <p className="text-xs font-bold text-slate-700">{b.label}</p>
+                    <p className="hidden text-[10px] text-slate-400 sm:block">
+                      {formatMoneyShort(b.income - b.expense)}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
 
-          <form onSubmit={(e) => void handleAdminLogin(e)} className="mt-6 space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700">
-                Email Developer / Admin Utama
-              </label>
-              <input
-                type="email"
-                required
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
-                placeholder="admin@giganfinance.id"
-                className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
-              />
+        {/* Goals & Savings Preview */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="mb-4 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Target className="h-4 w-4 text-indigo-600" />
+              <h2 className="text-sm font-bold text-slate-900">Goals &amp; Tabungan</h2>
             </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700">Kata Sandi</label>
-              <input
-                type="password"
-                required
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder="Masukkan kata sandi admin"
-                className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={loginLoading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-600 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
+            <Link
+              href="/goals"
+              className="inline-flex items-center gap-1 text-xs font-bold text-teal-600 hover:text-teal-700"
             >
-              <Lock className="h-4 w-4" />
-              <span>{loginLoading ? 'Memverifikasi...' : 'Masuk ke Dashboard Admin'}</span>
-            </button>
-          </form>
-
-          <div className="mt-6 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
-            <ShieldCheck className="h-4 w-4 text-teal-600" />
-            <span>
-              Driver Aktif: <strong className="uppercase">{developerAdminRepository.driverName}</strong> •
-              Siap Migrasi ke PostgreSQL &amp; Express.js
-            </span>
+              Lihat Semua <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
           </div>
+
+          {goals.length === 0 && savings.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center">
+              <p className="text-xs text-slate-500">Belum ada Goal atau Tabungan.</p>
+              <Link
+                href="/goals"
+                className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-teal-600 hover:underline"
+              >
+                <Plus className="h-3.5 w-3.5" /> Buat Goal Pertama
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {goals.slice(0, 3).map((g) => {
+                const bal = goalBalance(g, transactions);
+                const pct = progressPercent(bal, g.targetAmount);
+                return (
+                  <div key={g.id} className="rounded-xl bg-slate-50 p-3">
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-800">
+                      <span className="truncate">{g.name}</span>
+                      <span className="text-teal-700">{pct}%</span>
+                    </div>
+                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className="h-full rounded-full bg-teal-600"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      {formatMoney(bal)} / {formatMoney(g.targetAmount)}
+                    </p>
+                  </div>
+                );
+              })}
+              {savings.slice(0, 2).map((s) => {
+                const bal = savingBalance(s, transactions);
+                const pct = progressPercent(bal, s.targetAmount);
+                return (
+                  <div key={s.id} className="rounded-xl bg-indigo-50/60 p-3">
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-800">
+                      <span className="truncate">
+                        {s.name} {s.ownerLabel ? `(${s.ownerLabel})` : ''}
+                      </span>
+                      <span className="text-indigo-700">{pct}%</span>
+                    </div>
+                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-indigo-100">
+                      <div
+                        className="h-full rounded-full bg-indigo-600"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      {formatMoney(bal)} / {formatMoney(s.targetAmount)}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
-    );
-  }
 
-  return (
-    <div className="min-h-screen bg-slate-50 pb-16">
-      <AdminHeader
-        driverName={developerAdminRepository.driverName}
-        adminEmail={adminEmail}
-        loading={loading}
-        onRefresh={() => {
-          void loadDashboardData();
-        }}
-        onSignOut={() => {
-          void handleSignOut();
-        }}
-      />
-
-      <main className="mx-auto max-w-7xl space-y-6 px-4 pt-6 sm:px-6 lg:px-8">
-        {/* Feedback Banner */}
-        {bannerMessage ? (
-          <div
-            className={`flex items-center justify-between rounded-xl border p-3.5 text-xs font-semibold ${
-              bannerMessage.type === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-rose-200 bg-rose-50 text-rose-800'
-            }`}
+      {/* Recent Transactions */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-sm font-bold text-slate-900">Transaksi Terbaru</h2>
+          <Link
+            href="/transactions"
+            className="inline-flex items-center gap-1 text-xs font-bold text-teal-600 hover:text-teal-700"
           >
-            <div className="flex items-center gap-2">
-              {bannerMessage.type === 'success' ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-              ) : (
-                <AlertCircle className="h-4 w-4 text-rose-600" />
-              )}
-              <span>{bannerMessage.text}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setBannerMessage(null)}
-              className="text-xs underline opacity-75 hover:opacity-100"
-            >
-              Tutup
-            </button>
-          </div>
-        ) : null}
-
-        {/* 1. KPI Summary Cards */}
-        <StatsOverviewCards stats={dashboardStats} />
-
-        {/* 2. Interactive Indonesia Map + Regional Origin Ranking */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2">
-            <UserDistributionMap
-              clusters={regionClusters}
-              selectedProvince={selectedProvince}
-            />
-          </div>
-          <div className="lg:col-span-1">
-            <RegionBreakdownPanel
-              clusters={regionClusters}
-              totalUsers={users.length}
-              selectedProvince={selectedProvince}
-              onSelectProvince={setSelectedProvince}
-            />
-          </div>
+            Semua Transaksi <ChevronRight className="h-3.5 w-3.5" />
+          </Link>
         </div>
 
-        {/* 3. User Management, Regional Filter & Violation Enforcement Table */}
-        <UserManagementTable
-          users={users}
-          selectedProvince={selectedProvince}
-          onChangeProvince={setSelectedProvince}
-          onOpenStatusModal={(user) => setModalTargetUser(user)}
-          onResetDeviceLock={handleResetDeviceLock}
-        />
-      </main>
+        {recentTransactions.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center">
+            <p className="text-sm font-semibold text-slate-600">Belum ada transaksi tercatat</p>
+            <p className="mt-1 text-xs text-slate-400">
+              Mulai catat pemasukan, pengeluaran, atau setoran tabungan Anda.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingTx(null);
+                setModalOpen(true);
+              }}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700"
+            >
+              <Plus className="h-4 w-4" /> Catat Transaksi Pertama
+            </button>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {recentTransactions.map((tx) => {
+              const isIn =
+                tx.type === 'income' ||
+                tx.type === 'goal_withdrawal' ||
+                tx.type === 'saving_withdrawal';
+              const catName = tx.categoryId ? categoryMap.get(tx.categoryId) : null;
+              return (
+                <button
+                  key={tx.id}
+                  type="button"
+                  onClick={() => {
+                    setEditingTx(tx);
+                    setModalOpen(true);
+                  }}
+                  className="flex w-full items-center justify-between gap-3 py-3 text-left transition hover:bg-slate-50/80"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-slate-900">
+                      {tx.description || TRANSACTION_TYPE_LABEL[tx.type]}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {formatDateShort(tx.transactionDate)} ·{' '}
+                      {catName || TRANSACTION_TYPE_LABEL[tx.type]}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p
+                      className={`text-sm font-bold ${
+                        isIn ? 'text-emerald-600' : 'text-rose-600'
+                      }`}
+                    >
+                      {isIn ? '+' : '-'}
+                      {formatMoney(tx.amount)}
+                    </p>
+                    <p className="text-[10px] font-medium text-slate-400">
+                      {tx.syncStatus === 'synced' ? 'Tersinkron' : 'Lokal / Antrean'}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
-      {/* Modal for Suspending / Reactivating a User */}
-      <SuspendUserModal
-        user={modalTargetUser}
-        submitting={submittingStatus}
-        onClose={() => setModalTargetUser(null)}
-        onConfirm={handleConfirmUserStatus}
+      <TransactionModal
+        open={modalOpen}
+        initialTx={editingTx}
+        onClose={() => setModalOpen(false)}
       />
-    </div>
+    </AppShell>
   );
 }
-

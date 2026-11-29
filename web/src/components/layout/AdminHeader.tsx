@@ -39,7 +39,7 @@ export function AdminHeader({
         {/* Brand Identity (Logo Bunga Gigantea + Uang) */}
         <div className="flex items-center gap-3">
           <img
-            src="/logo.png"
+            src={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/logo.png`}
             alt="Gigan Finance Logo"
             className="h-11 w-11 rounded-xl object-cover shadow-sm ring-1 ring-teal-600/20"
           />
