@@ -311,29 +311,27 @@ export const userAdminRepository = {
   },
 
   async listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]> {
-    const { data, error } = await supabase
-      .from('workspace_members')
-      .select('id, user_id, role, status, joined_at, profiles!inner(full_name, email, google_email)')
-      .eq('workspace_id', workspaceId)
-      .neq('status', 'removed')
-      .order('joined_at', { ascending: true });
-
+    const { data, error } = await supabase.rpc('get_workspace_members', {
+      p_workspace: workspaceId,
+    });
     if (error) throw fromSupabaseError(error);
 
-    interface MemberRow {
+    const rows = (data ?? []) as {
       id: string;
       user_id: string;
+      full_name: string;
+      email: string | null;
+      google_email: string | null;
       role: WorkspaceRole;
       status: MemberStatus;
       joined_at: string;
-      profiles: { full_name: string; email: string | null; google_email: string | null };
-    }
-    return ((data ?? []) as unknown as MemberRow[]).map((m) => ({
+    }[];
+    return rows.map((m) => ({
       id: m.id,
       userId: m.user_id,
-      fullName: m.profiles.full_name,
-      email: m.profiles.email,
-      googleEmail: m.profiles.google_email,
+      fullName: m.full_name,
+      email: m.email,
+      googleEmail: m.google_email,
       role: m.role,
       status: m.status,
       joinedAt: m.joined_at,
@@ -341,34 +339,32 @@ export const userAdminRepository = {
   },
 
   async listPendingJoinRequests(workspaceId: string): Promise<JoinRequest[]> {
-    const { data, error } = await supabase
-      .from('family_join_requests')
-      .select('id, user_id, created_at, profiles!inner(full_name, email, google_email)')
-      .eq('workspace_id', workspaceId)
-      .eq('status', 'pending')
-      .order('created_at', { ascending: true });
-
+    const { data, error } = await supabase.rpc('get_pending_requests', {
+      p_workspace: workspaceId,
+    });
     if (error) throw fromSupabaseError(error);
 
-    interface RequestRow {
+    const rows = (data ?? []) as {
       id: string;
       user_id: string;
+      full_name: string;
+      email: string | null;
+      google_email: string | null;
       created_at: string;
-      profiles: { full_name: string; email: string | null; google_email: string | null };
-    }
-    return ((data ?? []) as unknown as RequestRow[]).map((r) => ({
+    }[];
+    return rows.map((r) => ({
       id: r.id,
       userId: r.user_id,
-      fullName: r.profiles.full_name,
-      email: r.profiles.email,
-      googleEmail: r.profiles.google_email,
+      fullName: r.full_name,
+      email: r.email,
+      googleEmail: r.google_email,
       createdAt: r.created_at,
     }));
   },
 
   async decideJoinRequest(requestId: string, approve: boolean): Promise<void> {
     const { error } = await supabase.rpc('decide_join_request', {
-      p_request_id: requestId,
+      p_request: requestId,
       p_approve: approve,
     });
     if (error) throw fromSupabaseError(error);
@@ -376,7 +372,7 @@ export const userAdminRepository = {
 
   async setMemberStatus(memberId: string, status: 'active' | 'inactive' | 'removed'): Promise<void> {
     const { error } = await supabase.rpc('set_member_status', {
-      p_member_id: memberId,
+      p_member: memberId,
       p_status: status,
     });
     if (error) throw fromSupabaseError(error);
@@ -384,14 +380,14 @@ export const userAdminRepository = {
 
   async setMemberRole(memberId: string, role: 'admin' | 'member' | 'viewer'): Promise<void> {
     const { error } = await supabase.rpc('set_member_role', {
-      p_member_id: memberId,
+      p_member: memberId,
       p_role: role,
     });
     if (error) throw fromSupabaseError(error);
   },
 
   async leaveFamilyWorkspace(workspaceId: string): Promise<void> {
-    const { error } = await supabase.rpc('leave_family_workspace', { p_workspace_id: workspaceId });
+    const { error } = await supabase.rpc('leave_workspace', { p_workspace: workspaceId });
     if (error) throw fromSupabaseError(error);
   },
 };
