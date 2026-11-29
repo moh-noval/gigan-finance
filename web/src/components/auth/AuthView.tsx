@@ -23,9 +23,11 @@ export function AuthView(): React.JSX.Element {
   const { userId, isSuperAdmin, profile, refreshAdminData } = useGiganApp();
   const needsProfileCompletion = Boolean(userId && !isSuperAdmin && !profile);
 
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'verify_otp'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [needsOtpPrompt, setNeedsOtpPrompt] = useState(false);
   const [fullName, setFullName] = useState('');
   const [whatsappNumber, setWhatsappNumber] = useState('');
   const [province, setProvince] = useState('DKI Jakarta');
@@ -57,6 +59,7 @@ export function AuthView(): React.JSX.Element {
     e.preventDefault();
     setError(null);
     setInfo(null);
+    setNeedsOtpPrompt(false);
     if (!email.trim() || !password) {
       setError('Email dan kata sandi wajib diisi.');
       return;
@@ -79,7 +82,75 @@ export function AuthView(): React.JSX.Element {
       }
       await refreshAdminData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal masuk.');
+      const msg = err instanceof Error ? err.message : 'Gagal masuk.';
+      setError(msg);
+      if (/belum dikonfirmasi/i.test(msg)) {
+        setNeedsOtpPrompt(true);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfo(null);
+    const token = otpCode.trim();
+    if (!email.trim() || token.length < 6) {
+      setError('Masukkan email dan kode OTP minimal 6 digit dari kotak masuk Anda.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const { error: otpErr } = await supabase.auth.verifyOtp({
+        email: email.trim().toLowerCase(),
+        token,
+        type: 'signup',
+      });
+      if (otpErr) throw fromSupabaseError(otpErr);
+
+      const coord = INDONESIAN_CITY_COORDS.find(
+        (c) => c.province === province && c.city === city,
+      );
+      if (fullName.trim().length >= 2 && address.trim().length >= 5) {
+        await userAdminRepository.completeRegistration({
+          fullName: fullName.trim(),
+          address: address.trim(),
+          whatsappNumber: whatsappNumber ? normalizeWhatsAppNumber(whatsappNumber) : null,
+          province,
+          city,
+          latitude: coord?.latitude ?? null,
+          longitude: coord?.longitude ?? null,
+        });
+      }
+      setOtpCode('');
+      setNeedsOtpPrompt(false);
+      await refreshAdminData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kode OTP tidak valid atau sudah kedaluwarsa.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setError(null);
+    setInfo(null);
+    if (!email.trim()) {
+      setError('Masukkan alamat email terlebih dahulu.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const { error: resendErr } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim().toLowerCase(),
+      });
+      if (resendErr) throw fromSupabaseError(resendErr);
+      setInfo(`Kode OTP baru telah dikirim ke ${email.trim().toLowerCase()}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengirim ulang kode OTP.');
     } finally {
       setLoading(false);
     }
@@ -151,9 +222,9 @@ export function AuthView(): React.JSX.Element {
         await refreshAdminData();
       } else {
         setInfo(
-          'Pendaftaran berhasil! Silakan cek kotak masuk email Anda untuk konfirmasi sebelum masuk.',
+          `Pendaftaran berhasil! Masukkan kode verifikasi (OTP) yang dikirim ke ${email.trim().toLowerCase()}.`,
         );
-        setMode('login');
+        setMode('verify_otp');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mendaftar.');
@@ -226,7 +297,20 @@ export function AuthView(): React.JSX.Element {
 
         {error && (
           <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-            {error}
+            <p>{error}</p>
+            {needsOtpPrompt && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('verify_otp');
+                  setError(null);
+                  setNeedsOtpPrompt(false);
+                }}
+                className="mt-2 inline-block font-bold text-teal-700 underline hover:text-teal-800"
+              >
+                Masukkan Kode OTP Verifikasi Email &rarr;
+              </button>
+            )}
           </div>
         )}
         {info && (
@@ -350,7 +434,69 @@ export function AuthView(): React.JSX.Element {
               </button>
             </div>
 
-            {mode === 'login' ? (
+            {mode === 'verify_otp' ? (
+              <form onSubmit={handleVerifyOtp} className="space-y-4">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Verifikasi Email (OTP)</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Masukkan kode OTP yang dikirim ke kotak masuk email Anda.
+                  </p>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Email</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="nama@email.com"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Kode OTP *
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    placeholder="Masukkan 6 digit kode OTP"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-center font-mono text-base font-bold tracking-widest outline-none focus:border-teal-500"
+                    required
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full rounded-xl bg-teal-600 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
+                >
+                  {loading ? 'Memverifikasi...' : 'Verifikasi & Masuk'}
+                </button>
+                <div className="flex items-center justify-between pt-1 text-xs">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void handleResendOtp()}
+                    className="font-semibold text-teal-700 hover:underline disabled:opacity-50"
+                  >
+                    Kirim Ulang Kode OTP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      setError(null);
+                      setInfo(null);
+                    }}
+                    className="font-semibold text-slate-500 hover:text-slate-800"
+                  >
+                    Kembali ke Masuk
+                  </button>
+                </div>
+              </form>
+            ) : mode === 'login' ? (
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Email</label>
