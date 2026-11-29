@@ -6,7 +6,7 @@
  * Manages Supabase Auth, Profile, Workspaces, Google OAuth, and reactive localFinanceStore data.
  */
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Profile, Workspace } from '../entities/admin';
 import type { Category, Goal, Saving, Transaction } from '../entities/finance';
 import {
@@ -76,6 +76,8 @@ export function GiganAppProvider({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncResult, setLastSyncResult] = useState<SyncResult | null>(null);
   const [storeTick, setStoreTick] = useState(0);
+  const syncedOnSessionRef = useRef<Set<string>>(new Set());
+  const syncingRef = useRef(false);
 
   const loadAdminSession = useCallback(async () => {
     try {
@@ -194,6 +196,8 @@ export function GiganAppProvider({
       setSyncError('Workspace belum terhubung ke Google Spreadsheet.');
       return null;
     }
+    if (syncingRef.current) return null;
+    syncingRef.current = true;
     setSyncing(true);
     setSyncError(null);
     try {
@@ -207,18 +211,32 @@ export function GiganAppProvider({
       setSyncError(errorMessage(err));
       return null;
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
     }
   }, [activeWorkspace]);
 
-  // Auto-sync when Google is connected and active workspace already has a spreadsheetId
+  // Auto-sync on every page refresh / workspace switch when Google is connected
   useEffect(() => {
     if (!activeWorkspace?.spreadsheetId || !googleSession) return;
-    const lastSync = localFinanceStore.getLastSyncAt(activeWorkspace.id);
-    if (!lastSync) {
-      void syncNow();
-    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const key = `${activeWorkspace.id}:${activeWorkspace.spreadsheetId}`;
+    if (syncedOnSessionRef.current.has(key)) return;
+    syncedOnSessionRef.current.add(key);
+    void syncNow();
   }, [activeWorkspace?.id, activeWorkspace?.spreadsheetId, googleSession, syncNow]);
+
+  // Auto-sync when browser comes back online
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onOnline = () => {
+      if (activeWorkspace?.spreadsheetId && googleSession) {
+        void syncNow();
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [activeWorkspace?.spreadsheetId, googleSession, syncNow]);
 
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
@@ -255,6 +273,17 @@ export function GiganAppProvider({
       lastSyncAt: localFinanceStore.getLastSyncAt(activeWorkspace.id),
     };
   }, [activeWorkspace, storeTick]);
+
+  // Debounced auto-sync when local changes are queued (matching mobile useAutoSync)
+  useEffect(() => {
+    if (!activeWorkspace?.spreadsheetId || !googleSession) return;
+    if (financeData.pendingCount === 0) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const timer = window.setTimeout(() => {
+      void syncNow();
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [activeWorkspace?.spreadsheetId, googleSession, financeData.pendingCount, syncNow]);
 
   const value: GiganAppContextValue = {
     authLoading,
